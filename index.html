@@ -1,0 +1,1405 @@
+```html
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Estúdio de Pintura — Pixel & Zoom Sem Manchas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+    <style>
+        /* Bloqueio total de gestos nativos indesejados e seleção de texto */
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #090d16;
+            color: #f1f5f9;
+            overscroll-behavior: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            overflow: hidden;
+            height: 100%;
+            width: 100%;
+        }
+
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Fundo quadriculado sutil no viewport escuro */
+        .viewport-checkerboard {
+            background-color: #0b101d;
+            background-image:
+                linear-gradient(45deg, rgba(30, 41, 59, 0.45) 25%, transparent 25%),
+                linear-gradient(-45deg, rgba(30, 41, 59, 0.45) 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, rgba(30, 41, 59, 0.45) 75%),
+                linear-gradient(-45deg, transparent 75%, rgba(30, 41, 59, 0.45) 75%);
+            background-size: 24px 24px;
+            background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+        }
+
+        /* Wrapper escalável acelerado por GPU */
+        #canvasWrapper {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 900px;
+            height: 650px;
+            transform: translate3d(0px, 0px, 0px) scale(1);
+            transform-origin: 0 0;
+            will-change: transform;
+            backface-visibility: hidden;
+            touch-action: none;
+        }
+
+        #paintCanvas,
+        #lineArtCanvas,
+        #pixelGridCanvas {
+            position: absolute;
+            inset: 0;
+            width: 900px;
+            height: 650px;
+            display: block;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        #lineArtCanvas {
+            pointer-events: none;
+            mix-blend-mode: multiply;
+        }
+
+        #pixelGridCanvas {
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.14s ease;
+        }
+
+        #pixelGridCanvas.visible {
+            opacity: 1;
+        }
+
+        /* Cursor flutuante do pincel / borracha */
+        #brushCursor {
+            position: fixed;
+            pointer-events: none;
+            border: 1.5px solid #38bdf8;
+            box-shadow: 0 0 0 1px rgba(9, 13, 22, 0.85), inset 0 0 0 1px rgba(9, 13, 22, 0.45);
+            transform: translate3d(-50%, -50%, 0);
+            z-index: 45;
+            display: none;
+            border-radius: 9999px;
+        }
+
+        #brushCursor.pixel-shape {
+            border-radius: 2px;
+            border-color: #818cf8;
+        }
+
+        /* Sliders estilizados no tema escuro */
+        input[type="range"].studio-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        input[type="range"].studio-slider::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 9999px;
+            background: #1e293b;
+        }
+
+        input[type="range"].studio-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 9999px;
+            background: #6366f1;
+            border: 2px solid #e0e7ff;
+            margin-top: -5px;
+            box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
+        }
+
+        input[type="range"].studio-slider::-moz-range-track {
+            height: 6px;
+            border-radius: 9999px;
+            background: #1e293b;
+        }
+
+        input[type="range"].studio-slider::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border-radius: 9999px;
+            background: #6366f1;
+            border: 2px solid #e0e7ff;
+            box-shadow: 0 2px 8px rgba(99, 102, 241, 0.45);
+        }
+
+        /* Scrollbar discreta */
+        .no-scrollbar::-webkit-scrollbar {
+            height: 4px;
+            width: 4px;
+        }
+        .no-scrollbar::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col bg-[#090d16] text-slate-100">
+
+    <!-- Cursor flutuante do pincel/borracha -->
+    <div id="brushCursor"></div>
+
+    <!-- BARRA SUPERIOR COMPACTA DE FERRAMENTAS E CORES -->
+    <header class="bg-slate-900/95 border-b border-slate-800 px-2.5 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 z-20 shrink-0">
+
+        <!-- Grupo 1: Ferramentas + Modo Suave/Pixel -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
+                <button type="button" id="tool-brush" onclick="setTool('brush')" title="Pincel (B)"
+                    class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-indigo-600 text-white shadow-sm transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+                    </svg>
+                    <span>Pincel</span>
+                </button>
+
+                <button type="button" id="tool-eraser" onclick="setTool('eraser')" title="Borracha (E)"
+                    class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5.9 5.9c.6.6.6 1.5 0 2.1L13 20"/>
+                    </svg>
+                    <span>Borracha</span>
+                </button>
+
+                <button type="button" id="tool-bucket" onclick="setTool('bucket')" title="Balde de Tinta (G)"
+                    class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 11l-8-8-8.6 8.6a2 2 0 000 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11zm-14 0h12m2 4s2 2.2 2 3.5a2 2 0 11-4 0c0-1.3 2-3.5 2-3.5z"/>
+                    </svg>
+                    <span>Balde</span>
+                </button>
+
+                <button type="button" id="tool-eyedropper" onclick="setTool('eyedropper')" title="Conta-gotas (I)"
+                    class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 4.5l-3 3m0 0l-1.5-1.5m1.5 1.5l1.5 1.5M15 9l-8.25 8.25a2.121 2.121 0 01-3-3L12 6m3 3l2.25-2.25"/>
+                    </svg>
+                    <span class="hidden sm:inline">Conta-gotas</span>
+                </button>
+
+                <button type="button" id="tool-pan" onclick="setTool('pan')" title="Mover Tela / Pan (Espaço)"
+                    class="tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11"/>
+                    </svg>
+                    <span class="hidden sm:inline">Mover</span>
+                </button>
+            </div>
+
+            <!-- Alternador Modo do Pincel/Borracha: Pincel Pixel vs Pincel Suave -->
+            <div class="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800" title="Alternar modo de traço (P)">
+                <button type="button" id="mode-pixel" onclick="setBrushMode('pixel')"
+                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition">
+                    Pincel Pixel
+                </button>
+                <button type="button" id="mode-smooth" onclick="setBrushMode('smooth')"
+                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                    Pincel Suave
+                </button>
+            </div>
+
+            <!-- Alterador de Tamanho de Pixel (4px, 8px, 16px, 32px + Slider 2..64px + Grade) -->
+            <div class="flex items-center gap-1.5 bg-slate-950/90 px-2 py-1 rounded-xl border border-slate-800">
+                <span class="text-[11px] font-semibold text-slate-400 hidden xl:inline">Pixel:</span>
+                <div class="flex items-center gap-1">
+                    <button type="button" data-psize="4" onclick="setPixelSize(4)" class="psize-btn px-1.5 py-1 rounded-md text-[11px] font-mono-code font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700 transition">4px</button>
+                    <button type="button" data-psize="8" onclick="setPixelSize(8)" class="psize-btn px-1.5 py-1 rounded-md text-[11px] font-mono-code font-semibold bg-indigo-600/30 text-indigo-300 border border-indigo-500/50 transition">8px</button>
+                    <button type="button" data-psize="16" onclick="setPixelSize(16)" class="psize-btn px-1.5 py-1 rounded-md text-[11px] font-mono-code font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700 transition">16px</button>
+                    <button type="button" data-psize="32" onclick="setPixelSize(32)" class="psize-btn px-1.5 py-1 rounded-md text-[11px] font-mono-code font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700 transition">32px</button>
+                </div>
+
+                <input type="range" id="pixelSizeSlider" min="2" max="64" step="1" value="8"
+                    oninput="setPixelSize(this.value)" title="Tamanho do Pixel (2px a 64px)"
+                    class="studio-slider w-16 sm:w-20">
+                <span id="pixelSizeValue" class="font-mono-code text-xs font-semibold text-indigo-400 min-w-[34px] text-right">8px</span>
+
+                <button type="button" id="btn-grid" onclick="toggleGrid()" title="Liga/Desliga Grade de Pixels"
+                    class="px-2 py-1 rounded-lg text-[11px] font-semibold border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 transition flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 3h18v18H3V3zm6 0v18m6-18v18M3 9h18M3 15h18"/>
+                    </svg>
+                    <span>Grade</span>
+                </button>
+            </div>
+
+            <!-- Espessura do Pincel Suave / Borracha -->
+            <div class="flex items-center gap-1.5 bg-slate-950/90 px-2 py-1 rounded-xl border border-slate-800">
+                <span class="text-[11px] font-semibold text-slate-400">Traço:</span>
+                <input type="range" id="brushSizeSlider" min="1" max="64" step="1" value="12"
+                    oninput="setBrushSize(this.value)" title="Espessura do traço suave / borracha"
+                    class="studio-slider w-14 sm:w-20">
+                <span id="brushSizeValue" class="font-mono-code text-xs font-semibold text-sky-400 min-w-[32px] text-right">12px</span>
+            </div>
+        </div>
+
+        <!-- Grupo 2: Paleta de Cores Compacta -->
+        <div class="flex items-center gap-1.5 bg-slate-950/90 px-2 py-1 rounded-xl border border-slate-800 max-w-full overflow-x-auto no-scrollbar">
+            <label class="relative w-7 h-7 rounded-lg border-2 border-indigo-400 shadow-inner cursor-pointer shrink-0 overflow-hidden" title="Escolher cor livre">
+                <input type="color" id="colorPicker" value="#38bdf8" oninput="selectColor(this.value)"
+                    class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
+                <span id="activeColorSwatch" class="block w-full h-full bg-[#38bdf8]"></span>
+            </label>
+            <div id="quickPalette" class="flex items-center gap-1 shrink-0"></div>
+        </div>
+
+        <!-- Grupo 3: Modelos, Desfazer/Refazer, Limpar e Baixar PNG -->
+        <div class="flex items-center gap-1.5 shrink-0">
+            <select id="templateSelect" onchange="loadTemplate(this.value)" title="Modelo de Line-Art"
+                class="bg-slate-950 border border-slate-800 text-slate-200 text-xs font-semibold rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-indigo-500">
+                <option value="blank">Tela Livre</option>
+                <option value="cat">Gatinho</option>
+                <option value="rocket">Foguete</option>
+                <option value="mandala">Mandala</option>
+                <option value="landscape">Paisagem</option>
+            </select>
+
+            <button type="button" id="btn-undo" onclick="undo()" disabled title="Desfazer (Ctrl+Z)"
+                class="p-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 disabled:opacity-35 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3"/>
+                </svg>
+            </button>
+
+            <button type="button" id="btn-redo" onclick="redo()" disabled title="Refazer (Ctrl+Y)"
+                class="p-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 disabled:opacity-35 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l6-6m0 0l-6-6m6 6H9a6 6 0 000 12h3"/>
+                </svg>
+            </button>
+
+            <button type="button" onclick="clearCanvas()" title="Limpar pintura"
+                class="px-2.5 py-1.5 rounded-xl bg-rose-950/70 border border-rose-800/60 text-rose-300 hover:bg-rose-900/70 text-xs font-semibold transition">
+                Limpar
+            </button>
+
+            <button type="button" onclick="exportPNG()" title="Baixar imagem PNG"
+                class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                </svg>
+                <span class="hidden sm:inline">PNG</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ÁREA CENTRAL OCUPANDO O RESTANTE DA TELA -->
+    <main id="viewport"
+        class="flex-1 relative viewport-checkerboard overflow-hidden cursor-crosshair"
+        style="touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;">
+
+        <!-- Canvas 900x650px escalável com transform: translate3d(panX, panY, 0) scale(zoom) -->
+        <div id="canvasWrapper" class="shadow-2xl ring-1 ring-slate-700/80 rounded-xs bg-white">
+            <canvas id="paintCanvas" width="900" height="650"></canvas>
+            <canvas id="lineArtCanvas" width="900" height="650"></canvas>
+            <canvas id="pixelGridCanvas" width="900" height="650"></canvas>
+        </div>
+
+        <!-- Indicador discreto de status / FPS / tamanho do pixel -->
+        <div id="statusBadge"
+            class="pointer-events-none absolute top-3 left-3 z-20 bg-slate-900/85 backdrop-blur-xs border border-slate-800 rounded-xl px-3 py-1.5 text-[11px] font-mono-code text-slate-300 flex items-center gap-2.5 shadow-lg">
+            <span id="statusMode" class="text-indigo-400 font-semibold">PIXEL 8px</span>
+            <span class="text-slate-600">|</span>
+            <span id="statusGrid" class="text-slate-400">GRADE OFF</span>
+            <span class="text-slate-600">|</span>
+            <span id="statusFps" class="text-emerald-400">60 FPS</span>
+        </div>
+
+        <!-- Toast discreto de feedback -->
+        <div id="toastBanner"
+            class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 border border-slate-700 text-slate-100 text-xs font-semibold px-4 py-1.5 rounded-full shadow-xl">
+        </div>
+
+        <!-- Controles de zoom no canto inferior direito -->
+        <div id="zoomControls"
+            class="absolute bottom-3.5 right-3.5 z-20 bg-slate-900/95 backdrop-blur-xs border border-slate-800 shadow-2xl rounded-2xl p-1 flex items-center gap-1">
+            <button type="button" onclick="zoomStep(0.8)" title="Diminuir Zoom (-)"
+                class="w-8 h-8 rounded-xl hover:bg-slate-800 text-slate-200 font-bold text-sm flex items-center justify-center transition">
+                -
+            </button>
+            <span id="zoomLabel" class="font-mono-code text-xs font-semibold text-slate-200 px-2 min-w-[50px] text-center">
+                100%
+            </span>
+            <button type="button" onclick="zoomStep(1.25)" title="Aumentar Zoom (+)"
+                class="w-8 h-8 rounded-xl hover:bg-slate-800 text-slate-200 font-bold text-sm flex items-center justify-center transition">
+                +
+            </button>
+            <div class="w-px h-4 bg-slate-800 mx-0.5"></div>
+            <button type="button" onclick="resetZoom100()" title="Zoom 100%"
+                class="px-2.5 h-8 rounded-xl hover:bg-slate-800 text-xs font-semibold text-indigo-400 transition">
+                100%
+            </button>
+            <button type="button" onclick="centerCanvas()" title="Centralizar na tela"
+                class="px-2.5 h-8 rounded-xl hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition">
+                Centralizar
+            </button>
+        </div>
+    </main>
+
+    <script>
+        /**
+         * =========================================================================
+         * ESTÚDIO DE PINTURA — PIXEL ART, ZOOM ANTI-MANCHAS E 60 FPS
+         * =========================================================================
+         */
+        const CANVAS_W = 900;
+        const CANVAS_H = 650;
+
+        const viewport = document.getElementById('viewport');
+        const canvasWrapper = document.getElementById('canvasWrapper');
+        const paintCanvas = document.getElementById('paintCanvas');
+        const ctx = paintCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
+
+        const lineArtCanvas = document.getElementById('lineArtCanvas');
+        const lineCtx = lineArtCanvas.getContext('2d', { willReadFrequently: true });
+
+        const pixelGridCanvas = document.getElementById('pixelGridCanvas');
+        const gridCtx = pixelGridCanvas.getContext('2d');
+
+        const brushCursor = document.getElementById('brushCursor');
+
+        const QUICK_COLORS = [
+            '#38bdf8', '#6366f1', '#a855f7', '#ec4899',
+            '#ef4444', '#f97316', '#facc15', '#22c55e',
+            '#14b8a6', '#ffffff', '#94a3b8', '#0f172a'
+        ];
+
+        const state = {
+            tool: 'brush',          // 'brush' | 'eraser' | 'bucket' | 'eyedropper' | 'pan'
+            prevToolBeforeSpace: 'brush',
+            brushMode: 'pixel',     // 'pixel' | 'smooth'
+            pixelSize: 8,           // 2..64 px
+            brushSize: 12,          // 1..64 px (usado no modo suave ou borracha suave)
+            gridEnabled: false,     // liga/desliga grade manualmente
+            color: '#38bdf8',
+
+            // Câmera (transform: translate3d(panX, panY, 0) scale(zoom))
+            zoom: 1,
+            panX: 0,
+            panY: 0,
+            spacePanActive: false,
+            isPanning: false,
+            panStartClientX: 0,
+            panStartClientY: 0,
+            panOriginX: 0,
+            panOriginY: 0,
+
+            // Ponteiros ativos e proteção anti-manchas ao dar zoom
+            activePointers: new Map(), // pointerId -> { clientX, clientY, pointerType }
+            isPinching: false,
+            pinchStartDist: 0,
+            pinchStartZoom: 1,
+            pinchStartMidX: 0,
+            pinchStartMidY: 0,
+            pinchOriginPanX: 0,
+            pinchOriginPanY: 0,
+            blockStrokeUntilFreshDown: false,
+
+            // Traço ativo + snapshot para restaurar em caso de zoom/pinça/cancelamento
+            isDrawing: false,
+            drawingPointerId: null,
+            strokeSnapshot: null,   // ImageData salvo antes do primeiro toque
+            lastCanvasX: 0,
+            lastCanvasY: 0,
+            lastGridX: null,
+            lastGridY: null,
+
+            // Histórico leve (máx. 15 estados)
+            history: [],
+            historyIndex: -1,
+            maxHistory: 15,
+
+            // FPS contador discreto
+            fpsFrames: 0,
+            fpsLastTime: performance.now(),
+            currentFps: 60
+        };
+
+        /**
+         * Inicialização do aplicativo
+         */
+        function initApp() {
+            ctx.imageSmoothingEnabled = false;
+            lineCtx.imageSmoothingEnabled = true;
+
+            buildQuickPalette();
+            resetWhiteBackground();
+            loadTemplate('blank', true);
+            recordHistory();
+            centerCanvas();
+            renderPixelGrid();
+            updateStatusHud();
+            updateCursorVisual();
+            bindEvents();
+            requestAnimationFrame(fpsLoop);
+        }
+
+        function buildQuickPalette() {
+            const container = document.getElementById('quickPalette');
+            container.innerHTML = '';
+            QUICK_COLORS.forEach(hex => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-6 h-6 rounded-full border border-slate-600 hover:scale-110 transition shrink-0';
+                btn.style.backgroundColor = hex;
+                btn.title = hex.toUpperCase();
+                btn.onclick = () => selectColor(hex);
+                container.appendChild(btn);
+            });
+        }
+
+        function selectColor(hex) {
+            state.color = hex;
+            document.getElementById('colorPicker').value = hex;
+            document.getElementById('activeColorSwatch').style.backgroundColor = hex;
+            if (state.tool === 'eraser' || state.tool === 'eyedropper' || state.tool === 'pan') {
+                setTool('brush');
+            }
+            updateCursorVisual();
+        }
+
+        function setTool(tool) {
+            state.tool = tool;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                const active = btn.id === `tool-${tool}`;
+                btn.className = active
+                    ? 'tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-indigo-600 text-white shadow-sm transition'
+                    : 'tool-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition';
+            });
+
+            if (tool === 'pan' || state.spacePanActive) {
+                viewport.style.cursor = state.isPanning ? 'grabbing' : 'grab';
+            } else if (tool === 'brush' || tool === 'eraser') {
+                viewport.style.cursor = 'none';
+            } else {
+                viewport.style.cursor = 'crosshair';
+            }
+            updateCursorVisual();
+        }
+
+        function setBrushMode(mode) {
+            state.brushMode = mode === 'smooth' ? 'smooth' : 'pixel';
+            const isPixel = state.brushMode === 'pixel';
+
+            document.getElementById('mode-pixel').className = isPixel
+                ? 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition'
+                : 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition';
+
+            document.getElementById('mode-smooth').className = !isPixel
+                ? 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow-sm transition'
+                : 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition';
+
+            ctx.imageSmoothingEnabled = !isPixel;
+            renderPixelGrid();
+            updateStatusHud();
+            updateCursorVisual();
+            showToast(isPixel ? `Modo Pincel Pixel (${state.pixelSize}px)` : `Modo Pincel Suave (${state.brushSize}px)`);
+        }
+
+        function setPixelSize(val) {
+            const parsed = Math.max(2, Math.min(64, Math.round(Number(val) || 8)));
+            state.pixelSize = parsed;
+
+            document.getElementById('pixelSizeSlider').value = String(parsed);
+            document.getElementById('pixelSizeValue').textContent = `${parsed}px`;
+
+            document.querySelectorAll('.psize-btn').forEach(btn => {
+                const match = Number(btn.dataset.psize) === parsed;
+                btn.className = match
+                    ? 'psize-btn px-1.5 py-1 rounded-md text-[11px] font-mono-code font-semibold bg-indigo-600/35 text-indigo-200 border border-indigo-400/60 transition'
+                    : 'psize-btn px-1.5 py-1 rounded-md text-[11px] font-mono-code font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700 transition';
+            });
+
+            renderPixelGrid();
+            updateStatusHud();
+            updateCursorVisual();
+        }
+
+        function setBrushSize(val) {
+            const parsed = Math.max(1, Math.min(64, Math.round(Number(val) || 12)));
+            state.brushSize = parsed;
+            document.getElementById('brushSizeSlider').value = String(parsed);
+            document.getElementById('brushSizeValue').textContent = `${parsed}px`;
+            updateCursorVisual();
+        }
+
+        function toggleGrid() {
+            state.gridEnabled = !state.gridEnabled;
+            const btn = document.getElementById('btn-grid');
+            btn.className = state.gridEnabled
+                ? 'px-2 py-1 rounded-lg text-[11px] font-semibold border border-indigo-400 bg-indigo-600/25 text-indigo-200 transition flex items-center gap-1'
+                : 'px-2 py-1 rounded-lg text-[11px] font-semibold border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 transition flex items-center gap-1';
+
+            renderPixelGrid();
+            updateStatusHud();
+        }
+
+        function renderPixelGrid() {
+            gridCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+            const shouldShow = state.gridEnabled || (state.brushMode === 'pixel' && state.zoom >= 1.75);
+            pixelGridCanvas.classList.toggle('visible', shouldShow);
+            if (!shouldShow) return;
+
+            const step = state.pixelSize;
+            gridCtx.save();
+            gridCtx.strokeStyle = state.gridEnabled
+                ? 'rgba(99, 102, 241, 0.32)'
+                : 'rgba(99, 102, 241, 0.20)';
+            gridCtx.lineWidth = 1;
+            gridCtx.beginPath();
+
+            for (let x = step; x < CANVAS_W; x += step) {
+                gridCtx.moveTo(x + 0.5, 0);
+                gridCtx.lineTo(x + 0.5, CANVAS_H);
+            }
+            for (let y = step; y < CANVAS_H; y += step) {
+                gridCtx.moveTo(0, y + 0.5);
+                gridCtx.lineTo(CANVAS_W, y + 0.5);
+            }
+            gridCtx.stroke();
+            gridCtx.restore();
+        }
+
+        function updateStatusHud() {
+            const modeText = state.brushMode === 'pixel'
+                ? `PIXEL ${state.pixelSize}px`
+                : `SUAVE ${state.brushSize}px`;
+            document.getElementById('statusMode').textContent = modeText;
+
+            const showGrid = state.gridEnabled || (state.brushMode === 'pixel' && state.zoom >= 1.75);
+            const gridEl = document.getElementById('statusGrid');
+            gridEl.textContent = showGrid ? 'GRADE ON' : 'GRADE OFF';
+            gridEl.className = showGrid ? 'text-indigo-300 font-semibold' : 'text-slate-400';
+        }
+
+        function updateCursorVisual() {
+            const showCursor = !state.isPanning &&
+                !state.spacePanActive &&
+                !state.isPinching &&
+                state.tool !== 'pan' &&
+                (state.tool === 'brush' || state.tool === 'eraser');
+
+            if (!showCursor) {
+                brushCursor.style.display = 'none';
+                return;
+            }
+
+            const isPixelShape = state.brushMode === 'pixel';
+            brushCursor.classList.toggle('pixel-shape', isPixelShape);
+            const sizePx = isPixelShape ? state.pixelSize : state.brushSize;
+            const visualDiam = Math.max(4, sizePx * state.zoom);
+            brushCursor.style.width = `${visualDiam}px`;
+            brushCursor.style.height = `${visualDiam}px`;
+        }
+
+        function moveCursorVisual(clientX, clientY) {
+            const showCursor = !state.isPanning &&
+                !state.spacePanActive &&
+                !state.isPinching &&
+                state.tool !== 'pan' &&
+                (state.tool === 'brush' || state.tool === 'eraser');
+
+            if (!showCursor) {
+                brushCursor.style.display = 'none';
+                return;
+            }
+
+            const rect = viewport.getBoundingClientRect();
+            const inside = clientX >= rect.left && clientX <= rect.right &&
+                           clientY >= rect.top && clientY <= rect.bottom;
+
+            if (!inside) {
+                brushCursor.style.display = 'none';
+                return;
+            }
+
+            if (state.brushMode === 'pixel') {
+                const cPos = clientToCanvas(clientX, clientY);
+                const gx = Math.floor(cPos.x / state.pixelSize) * state.pixelSize;
+                const gy = Math.floor(cPos.y / state.pixelSize) * state.pixelSize;
+                const topLeft = canvasToClient(gx, gy);
+                const stepVisual = state.pixelSize * state.zoom;
+                brushCursor.style.transform = `translate3d(${topLeft.x}px, ${topLeft.y}px, 0)`;
+                brushCursor.style.width = `${stepVisual}px`;
+                brushCursor.style.height = `${stepVisual}px`;
+                brushCursor.style.display = 'block';
+            } else {
+                const diam = Math.max(4, state.brushSize * state.zoom);
+                brushCursor.style.transform = `translate3d(${clientX - diam * 0.5}px, ${clientY - diam * 0.5}px, 0)`;
+                brushCursor.style.width = `${diam}px`;
+                brushCursor.style.height = `${diam}px`;
+                brushCursor.style.display = 'block';
+            }
+        }
+
+        /**
+         * =========================================================================
+         * CÂMERA GPU: transform: translate3d(panX, panY, 0) scale(zoom)
+         * =========================================================================
+         */
+        function applyCameraTransform() {
+            canvasWrapper.style.transform =
+                `translate3d(${state.panX}px, ${state.panY}px, 0) scale(${state.zoom})`;
+            document.getElementById('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
+            renderPixelGrid();
+            updateStatusHud();
+            updateCursorVisual();
+        }
+
+        function clientToCanvas(clientX, clientY) {
+            const rect = viewport.getBoundingClientRect();
+            return {
+                x: (clientX - rect.left - state.panX) / state.zoom,
+                y: (clientY - rect.top - state.panY) / state.zoom
+            };
+        }
+
+        function canvasToClient(canvasX, canvasY) {
+            const rect = viewport.getBoundingClientRect();
+            return {
+                x: rect.left + state.panX + canvasX * state.zoom,
+                y: rect.top + state.panY + canvasY * state.zoom
+            };
+        }
+
+        function zoomAroundClientPoint(factor, clientX, clientY) {
+            const rect = viewport.getBoundingClientRect();
+            const vx = clientX - rect.left;
+            const vy = clientY - rect.top;
+
+            const nextZoom = Math.min(8, Math.max(0.2, state.zoom * factor));
+            const ratio = nextZoom / state.zoom;
+
+            state.panX = vx - (vx - state.panX) * ratio;
+            state.panY = vy - (vy - state.panY) * ratio;
+            state.zoom = nextZoom;
+            applyCameraTransform();
+        }
+
+        function zoomStep(factor) {
+            const rect = viewport.getBoundingClientRect();
+            zoomAroundClientPoint(factor, rect.left + rect.width * 0.5, rect.top + rect.height * 0.5);
+        }
+
+        function resetZoom100() {
+            const rect = viewport.getBoundingClientRect();
+            const centerCanvasX = CANVAS_W * 0.5;
+            const centerCanvasY = CANVAS_H * 0.5;
+            state.zoom = 1;
+            state.panX = rect.width * 0.5 - centerCanvasX;
+            state.panY = rect.height * 0.5 - centerCanvasY;
+            applyCameraTransform();
+        }
+
+        function centerCanvas() {
+            const rect = viewport.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const margin = 36;
+            const fitScale = Math.min(
+                (rect.width - margin) / CANVAS_W,
+                (rect.height - margin) / CANVAS_H,
+                1
+            );
+            state.zoom = Math.max(0.2, Number(fitScale.toFixed(3)));
+            state.panX = (rect.width - CANVAS_W * state.zoom) * 0.5;
+            state.panY = (rect.height - CANVAS_H * state.zoom) * 0.5;
+            applyCameraTransform();
+        }
+
+        /**
+         * =========================================================================
+         * DESENHO EM PIXEL (ALINHADO À GRADE + BRESENHAM SEM FALHAS) E SUAVE
+         * =========================================================================
+         */
+        function drawAlignedPixelBlock(gridX, gridY) {
+            const pSize = state.pixelSize;
+            const px = gridX * pSize;
+            const py = gridY * pSize;
+            if (px + pSize <= 0 || py + pSize <= 0 || px >= CANVAS_W || py >= CANVAS_H) return;
+
+            ctx.fillStyle = state.tool === 'eraser' ? '#ffffff' : state.color;
+            ctx.fillRect(px, py, pSize, pSize);
+        }
+
+        function drawPixelSegmentBresenham(x0, y0, x1, y1) {
+            const pSize = state.pixelSize;
+            const gx1 = Math.floor(x1 / pSize);
+            const gy1 = Math.floor(y1 / pSize);
+
+            let gx0 = state.lastGridX !== null ? state.lastGridX : Math.floor(x0 / pSize);
+            let gy0 = state.lastGridY !== null ? state.lastGridY : Math.floor(y0 / pSize);
+
+            let dx = Math.abs(gx1 - gx0);
+            let dy = Math.abs(gy1 - gy0);
+            const sx = gx0 < gx1 ? 1 : -1;
+            const sy = gy0 < gy1 ? 1 : -1;
+            let err = dx - dy;
+
+            while (true) {
+                drawAlignedPixelBlock(gx0, gy0);
+                if (gx0 === gx1 && gy0 === gy1) break;
+                const e2 = 2 * err;
+                if (e2 > -dy) {
+                    err -= dy;
+                    gx0 += sx;
+                }
+                if (e2 < dx) {
+                    err += dx;
+                    gy0 += sy;
+                }
+            }
+
+            state.lastGridX = gx1;
+            state.lastGridY = gy1;
+        }
+
+        function drawSmoothSegment(x0, y0, x1, y1) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = true;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = state.brushSize;
+            ctx.strokeStyle = state.tool === 'eraser' ? '#ffffff' : state.color;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function beginStrokeAt(canvasX, canvasY) {
+            state.strokeSnapshot = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+            state.isDrawing = true;
+            state.lastCanvasX = canvasX;
+            state.lastCanvasY = canvasY;
+            state.lastGridX = null;
+            state.lastGridY = null;
+
+            if (state.brushMode === 'pixel') {
+                drawPixelSegmentBresenham(canvasX, canvasY, canvasX, canvasY);
+            } else {
+                drawSmoothSegment(canvasX, canvasY, canvasX + 0.01, canvasY);
+            }
+        }
+
+        function continueStrokeTo(canvasX, canvasY) {
+            if (!state.isDrawing) return;
+            if (state.brushMode === 'pixel') {
+                drawPixelSegmentBresenham(state.lastCanvasX, state.lastCanvasY, canvasX, canvasY);
+            } else {
+                drawSmoothSegment(state.lastCanvasX, state.lastCanvasY, canvasX, canvasY);
+            }
+            state.lastCanvasX = canvasX;
+            state.lastCanvasY = canvasY;
+        }
+
+        function cancelAndRestoreStroke() {
+            if (state.isDrawing && state.strokeSnapshot) {
+                ctx.putImageData(state.strokeSnapshot, 0, 0);
+            }
+            state.isDrawing = false;
+            state.drawingPointerId = null;
+            state.strokeSnapshot = null;
+            state.lastGridX = null;
+            state.lastGridY = null;
+        }
+
+        function finishStroke() {
+            if (!state.isDrawing) return;
+            state.isDrawing = false;
+            state.drawingPointerId = null;
+            state.strokeSnapshot = null;
+            state.lastGridX = null;
+            state.lastGridY = null;
+            recordHistory();
+        }
+
+        /**
+         * =========================================================================
+         * BALDE DE TINTA SCANLINE RÁPIDO (Uint32Array)
+         * =========================================================================
+         */
+        function bucketFillScanline(startX, startY, hexColor) {
+            if (startX < 0 || startX >= CANVAS_W || startY < 0 || startY >= CANVAS_H) return;
+
+            const imgData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+            const buf32 = new Uint32Array(imgData.data.buffer);
+            const lineBuf = lineCtx.getImageData(0, 0, CANVAS_W, CANVAS_H).data;
+
+            const startIdx = startY * CANVAS_W + startX;
+            if (lineBuf[(startIdx << 2) + 3] > 140) return;
+
+            const r = parseInt(hexColor.slice(1, 3), 16);
+            const g = parseInt(hexColor.slice(3, 5), 16);
+            const b = parseInt(hexColor.slice(5, 7), 16);
+
+            const target32 = buf32[startIdx];
+            const fill32 = (255 << 24) | (b << 16) | (g << 8) | r;
+            if (target32 === fill32) return;
+
+            const tR = target32 & 0xff;
+            const tG = (target32 >> 8) & 0xff;
+            const tB = (target32 >> 16) & 0xff;
+
+            const visited = new Uint8Array(CANVAS_W * CANVAS_H);
+            const stack = new Int32Array(CANVAS_W * CANVAS_H);
+            let sp = 0;
+            stack[sp++] = startIdx;
+
+            function matchesTarget(idx) {
+                if (visited[idx]) return false;
+                if (lineBuf[(idx << 2) + 3] > 120) return false;
+                const c = buf32[idx];
+                if (c === target32) return true;
+                return Math.abs((c & 0xff) - tR) <= 28 &&
+                       Math.abs(((c >> 8) & 0xff) - tG) <= 28 &&
+                       Math.abs(((c >> 16) & 0xff) - tB) <= 28;
+            }
+
+            while (sp > 0) {
+                const idx = stack[--sp];
+                const y = (idx / CANVAS_W) | 0;
+                let x = idx - y * CANVAS_W;
+                const rowStart = y * CANVAS_W;
+
+                while (x >= 0 && matchesTarget(rowStart + x)) {
+                    x--;
+                }
+                x++;
+
+                let spanAbove = false;
+                let spanBelow = false;
+
+                while (x < CANVAS_W && matchesTarget(rowStart + x)) {
+                    const cur = rowStart + x;
+                    visited[cur] = 1;
+                    buf32[cur] = fill32;
+
+                    if (y > 0) {
+                        const up = cur - CANVAS_W;
+                        const okUp = matchesTarget(up);
+                        if (!spanAbove && okUp) {
+                            stack[sp++] = up;
+                            spanAbove = true;
+                        } else if (spanAbove && !okUp) {
+                            spanAbove = false;
+                        }
+                    }
+
+                    if (y < CANVAS_H - 1) {
+                        const down = cur + CANVAS_W;
+                        const okDown = matchesTarget(down);
+                        if (!spanBelow && okDown) {
+                            stack[sp++] = down;
+                            spanBelow = true;
+                        } else if (spanBelow && !okDown) {
+                            spanBelow = false;
+                        }
+                    }
+
+                    x++;
+                }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+        }
+
+        function pickColorAt(canvasX, canvasY) {
+            const ix = Math.floor(canvasX);
+            const iy = Math.floor(canvasY);
+            if (ix < 0 || ix >= CANVAS_W || iy < 0 || iy >= CANVAS_H) return;
+            const px = ctx.getImageData(ix, iy, 1, 1).data;
+            const hex = '#' + [px[0], px[1], px[2]]
+                .map(n => n.toString(16).padStart(2, '0'))
+                .join('');
+            selectColor(hex);
+            showToast(`Cor ${hex.toUpperCase()} capturada`);
+        }
+
+        /**
+         * =========================================================================
+         * PINÇA / ZOOM ANTI-MANCHAS E EVENTOS DE PONTEIRO
+         * =========================================================================
+         */
+        function calibratePinch() {
+            const pts = Array.from(state.activePointers.values());
+            if (pts.length < 2) {
+                state.isPinching = false;
+                state.pinchStartDist = 0;
+                return;
+            }
+            const p0 = pts[0];
+            const p1 = pts[1];
+            const rect = viewport.getBoundingClientRect();
+
+            state.isPinching = true;
+            state.pinchStartDist = Math.max(1, Math.hypot(p1.clientX - p0.clientX, p1.clientY - p0.clientY));
+            state.pinchStartZoom = state.zoom;
+            state.pinchStartMidX = ((p0.clientX + p1.clientX) * 0.5) - rect.left;
+            state.pinchStartMidY = ((p0.clientY + p1.clientY) * 0.5) - rect.top;
+            state.pinchOriginPanX = state.panX;
+            state.pinchOriginPanY = state.panY;
+        }
+
+        function updatePinchTransform() {
+            const pts = Array.from(state.activePointers.values());
+            if (pts.length < 2 || state.pinchStartDist <= 0) return;
+
+            const p0 = pts[0];
+            const p1 = pts[1];
+            const rect = viewport.getBoundingClientRect();
+
+            const dist = Math.hypot(p1.clientX - p0.clientX, p1.clientY - p0.clientY);
+            const midX = ((p0.clientX + p1.clientX) * 0.5) - rect.left;
+            const midY = ((p0.clientY + p1.clientY) * 0.5) - rect.top;
+
+            const nextZoom = Math.min(8, Math.max(0.2, state.pinchStartZoom * (dist / state.pinchStartDist)));
+            const ratio = nextZoom / state.pinchStartZoom;
+
+            state.panX = midX - (state.pinchStartMidX - state.pinchOriginPanX) * ratio;
+            state.panY = midY - (state.pinchStartMidY - state.pinchOriginPanY) * ratio;
+            state.zoom = nextZoom;
+            applyCameraTransform();
+        }
+
+        function enterZoomPinchMode() {
+            // Cancela imediatamente qualquer traço em andamento e restaura o snapshot pré-toque
+            cancelAndRestoreStroke();
+            state.isPanning = false;
+            state.blockStrokeUntilFreshDown = true;
+            brushCursor.style.display = 'none';
+            calibratePinch();
+        }
+
+        function handlePointerDown(e) {
+            if (e.target.closest('#zoomControls')) return;
+
+            state.activePointers.set(e.pointerId, {
+                clientX: e.clientX,
+                clientY: e.clientY,
+                pointerType: e.pointerType
+            });
+
+            // Se houver mais de 1 ponteiro ativo (pinça/zoom com 2+ dedos), cancela traço e entra em zoom/pan
+            if (state.activePointers.size > 1) {
+                enterZoomPinchMode();
+                return;
+            }
+
+            // Novo toque único após levantar os dedos da pinça: libera novos traços
+            state.blockStrokeUntilFreshDown = false;
+            state.isPinching = false;
+
+            if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+
+            try {
+                viewport.setPointerCapture(e.pointerId);
+            } catch (_) {
+                // Ignora caso o navegador não permita captura em ponteiro sintético
+            }
+
+            // Pan com botão do meio, tecla Espaço ou ferramenta Mover
+            if (e.button === 1 || state.spacePanActive || state.tool === 'pan') {
+                cancelAndRestoreStroke();
+                state.isPanning = true;
+                state.panStartClientX = e.clientX;
+                state.panStartClientY = e.clientY;
+                state.panOriginX = state.panX;
+                state.panOriginY = state.panY;
+                viewport.style.cursor = 'grabbing';
+                brushCursor.style.display = 'none';
+                return;
+            }
+
+            const cPos = clientToCanvas(e.clientX, e.clientY);
+
+            if (state.tool === 'eyedropper') {
+                pickColorAt(cPos.x, cPos.y);
+                return;
+            }
+
+            if (state.tool === 'bucket') {
+                state.strokeSnapshot = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+                bucketFillScanline(Math.floor(cPos.x), Math.floor(cPos.y), state.color);
+                state.strokeSnapshot = null;
+                recordHistory();
+                return;
+            }
+
+            state.drawingPointerId = e.pointerId;
+            beginStrokeAt(cPos.x, cPos.y);
+            moveCursorVisual(e.clientX, e.clientY);
+        }
+
+        function handlePointerMove(e) {
+            if (state.activePointers.has(e.pointerId)) {
+                state.activePointers.set(e.pointerId, {
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    pointerType: e.pointerType
+                });
+            }
+
+            // Se 2 ou mais ponteiros estiverem ativos, garante que nenhum traço seja feito e atualiza a pinça
+            if (state.activePointers.size > 1) {
+                if (state.isDrawing) {
+                    cancelAndRestoreStroke();
+                }
+                if (!state.isPinching) {
+                    calibratePinch();
+                }
+                updatePinchTransform();
+                return;
+            }
+
+            if (state.isPanning) {
+                state.panX = state.panOriginX + (e.clientX - state.panStartClientX);
+                state.panY = state.panOriginY + (e.clientY - state.panStartClientY);
+                applyCameraTransform();
+                return;
+            }
+
+            moveCursorVisual(e.clientX, e.clientY);
+
+            if (state.isDrawing && !state.blockStrokeUntilFreshDown && e.pointerId === state.drawingPointerId) {
+                const cPos = clientToCanvas(e.clientX, e.clientY);
+                continueStrokeTo(cPos.x, cPos.y);
+            }
+        }
+
+        function handlePointerUpOrCancel(e) {
+            const wasDrawingPointer = state.drawingPointerId === e.pointerId;
+            const isCancelEvent = e.type === 'pointercancel' || e.type === 'lostpointercapture';
+
+            state.activePointers.delete(e.pointerId);
+
+            if (state.activePointers.size > 1) {
+                cancelAndRestoreStroke();
+                state.blockStrokeUntilFreshDown = true;
+                calibratePinch();
+                return;
+            }
+
+            if (state.activePointers.size === 1) {
+                // Ao levantar um dos dedos da pinça, não inicia traço automático
+                state.isPinching = false;
+                state.pinchStartDist = 0;
+                state.blockStrokeUntilFreshDown = true;
+                cancelAndRestoreStroke();
+                return;
+            }
+
+            // 0 ponteiros ativos
+            state.isPinching = false;
+            state.pinchStartDist = 0;
+
+            if (state.isPanning) {
+                state.isPanning = false;
+                setTool(state.tool);
+            }
+
+            if (wasDrawingPointer && state.isDrawing) {
+                if (isCancelEvent || state.blockStrokeUntilFreshDown) {
+                    cancelAndRestoreStroke();
+                } else {
+                    finishStroke();
+                }
+            }
+
+            state.blockStrokeUntilFreshDown = false;
+        }
+
+        /**
+         * =========================================================================
+         * HISTÓRICO LEVE (DESFAZER / REFAZER — MÁXIMO 15 ESTADOS)
+         * =========================================================================
+         */
+        function updateHistoryControls() {
+            document.getElementById('btn-undo').disabled = state.historyIndex <= 0;
+            document.getElementById('btn-redo').disabled = state.historyIndex >= state.history.length - 1;
+        }
+
+        function recordHistory() {
+            if (state.historyIndex < state.history.length - 1) {
+                state.history = state.history.slice(0, state.historyIndex + 1);
+            }
+            const snapshot = paintCanvas.toDataURL('image/webp', 0.85);
+            state.history.push(snapshot);
+            if (state.history.length > state.maxHistory) {
+                state.history.shift();
+            }
+            state.historyIndex = state.history.length - 1;
+            updateHistoryControls();
+        }
+
+        function applyHistorySnapshot(index) {
+            if (index < 0 || index >= state.history.length) return;
+            state.historyIndex = index;
+            const img = new Image();
+            img.onload = () => {
+                ctx.save();
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(img, 0, 0);
+                ctx.restore();
+            };
+            img.src = state.history[state.historyIndex];
+            updateHistoryControls();
+        }
+
+        function undo() {
+            if (state.historyIndex > 0) {
+                applyHistorySnapshot(state.historyIndex - 1);
+                showToast('Desfeito');
+            }
+        }
+
+        function redo() {
+            if (state.historyIndex < state.history.length - 1) {
+                applyHistorySnapshot(state.historyIndex + 1);
+                showToast('Refeito');
+            }
+        }
+
+        /**
+         * =========================================================================
+         * CAMADA SUPERIOR DE LINE-ART, LIMPAR E EXPORTAR PNG
+         * =========================================================================
+         */
+        function resetWhiteBackground() {
+            ctx.save();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+            ctx.restore();
+        }
+
+        function clearCanvas() {
+            cancelAndRestoreStroke();
+            resetWhiteBackground();
+            recordHistory();
+            showToast('Pintura limpa');
+        }
+
+        function loadTemplate(name, silent = false) {
+            document.getElementById('templateSelect').value = name;
+            lineCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+            lineCtx.save();
+            lineCtx.strokeStyle = '#0f172a';
+            lineCtx.lineWidth = 4;
+            lineCtx.lineCap = 'round';
+            lineCtx.lineJoin = 'round';
+
+            if (name === 'cat') {
+                const cx = 450, cy = 310;
+                lineCtx.beginPath();
+                lineCtx.moveTo(cx - 120, cy - 75); lineCtx.lineTo(cx - 142, cy - 190); lineCtx.lineTo(cx - 50, cy - 130); lineCtx.closePath();
+                lineCtx.moveTo(cx + 120, cy - 75); lineCtx.lineTo(cx + 142, cy - 190); lineCtx.lineTo(cx + 50, cy - 130); lineCtx.closePath();
+                lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.ellipse(cx, cy - 20, 145, 120, 0, 0, Math.PI * 2); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.arc(cx - 55, cy - 32, 24, 0, Math.PI * 2); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.arc(cx + 55, cy - 32, 24, 0, Math.PI * 2); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.moveTo(cx - 14, cy + 8); lineCtx.lineTo(cx + 14, cy + 8); lineCtx.lineTo(cx, cy + 24); lineCtx.closePath(); lineCtx.stroke();
+                lineCtx.beginPath();
+                lineCtx.moveTo(cx - 105, cy + 8); lineCtx.lineTo(cx - 180, cy - 8);
+                lineCtx.moveTo(cx - 105, cy + 28); lineCtx.lineTo(cx - 185, cy + 28);
+                lineCtx.moveTo(cx + 105, cy + 8); lineCtx.lineTo(cx + 180, cy - 8);
+                lineCtx.moveTo(cx + 105, cy + 28); lineCtx.lineTo(cx + 185, cy + 28);
+                lineCtx.stroke();
+                lineCtx.beginPath();
+                lineCtx.moveTo(cx - 82, cy + 102);
+                lineCtx.quadraticCurveTo(cx - 115, cy + 215, cx - 90, cy + 280);
+                lineCtx.lineTo(cx + 90, cy + 280);
+                lineCtx.quadraticCurveTo(cx + 115, cy + 215, cx + 82, cy + 102);
+                lineCtx.stroke();
+            } else if (name === 'rocket') {
+                const cx = 450, cy = 325;
+                lineCtx.beginPath();
+                lineCtx.moveTo(cx, cy - 190);
+                lineCtx.quadraticCurveTo(cx + 90, cy - 65, cx + 66, cy + 105);
+                lineCtx.lineTo(cx - 66, cy + 105);
+                lineCtx.quadraticCurveTo(cx - 90, cy - 65, cx, cy - 190);
+                lineCtx.closePath(); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.arc(cx, cy - 20, 38, 0, Math.PI * 2); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.arc(cx, cy - 20, 25, 0, Math.PI * 2); lineCtx.stroke();
+                lineCtx.beginPath();
+                lineCtx.moveTo(cx - 70, cy + 20); lineCtx.quadraticCurveTo(cx - 140, cy + 58, cx - 128, cy + 132); lineCtx.lineTo(cx - 66, cy + 98); lineCtx.closePath();
+                lineCtx.moveTo(cx + 70, cy + 20); lineCtx.quadraticCurveTo(cx + 140, cy + 58, cx + 128, cy + 132); lineCtx.lineTo(cx + 66, cy + 98); lineCtx.closePath();
+                lineCtx.stroke();
+                lineCtx.strokeRect(cx - 40, cy + 105, 80, 22);
+                lineCtx.beginPath();
+                lineCtx.moveTo(cx - 34, cy + 127);
+                lineCtx.quadraticCurveTo(cx - 48, cy + 195, cx, cy + 240);
+                lineCtx.quadraticCurveTo(cx + 48, cy + 195, cx + 34, cy + 127);
+                lineCtx.stroke();
+            } else if (name === 'mandala') {
+                const cx = 450, cy = 325;
+                [50, 105, 165, 225].forEach(r => {
+                    lineCtx.beginPath(); lineCtx.arc(cx, cy, r, 0, Math.PI * 2); lineCtx.stroke();
+                });
+                for (let i = 0; i < 12; i++) {
+                    lineCtx.save();
+                    lineCtx.translate(cx, cy);
+                    lineCtx.rotate((i * Math.PI * 2) / 12);
+                    lineCtx.beginPath();
+                    lineCtx.moveTo(50, 0);
+                    lineCtx.quadraticCurveTo(78, -24, 105, 0);
+                    lineCtx.quadraticCurveTo(78, 24, 50, 0);
+                    lineCtx.moveTo(105, 0);
+                    lineCtx.quadraticCurveTo(135, -30, 165, 0);
+                    lineCtx.quadraticCurveTo(135, 30, 105, 0);
+                    lineCtx.stroke();
+                    lineCtx.restore();
+                }
+            } else if (name === 'landscape') {
+                lineCtx.beginPath(); lineCtx.arc(740, 120, 44, 0, Math.PI * 2); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.moveTo(0, 405); lineCtx.lineTo(220, 185); lineCtx.lineTo(445, 405); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.moveTo(310, 405); lineCtx.lineTo(535, 165); lineCtx.lineTo(780, 405); lineCtx.stroke();
+                lineCtx.beginPath(); lineCtx.moveTo(0, 405); lineCtx.lineTo(900, 405); lineCtx.stroke();
+                lineCtx.strokeRect(150, 435, 175, 135);
+                lineCtx.beginPath(); lineCtx.moveTo(132, 435); lineCtx.lineTo(237, 345); lineCtx.lineTo(342, 435); lineCtx.closePath(); lineCtx.stroke();
+                lineCtx.strokeRect(190, 498, 42, 72);
+            }
+
+            lineCtx.restore();
+            if (!silent) {
+                showToast(`Modelo: ${document.getElementById('templateSelect').selectedOptions[0].text}`);
+            }
+        }
+
+        function exportPNG() {
+            const out = document.createElement('canvas');
+            out.width = CANVAS_W;
+            out.height = CANVAS_H;
+            const oCtx = out.getContext('2d');
+            oCtx.imageSmoothingEnabled = false;
+            oCtx.drawImage(paintCanvas, 0, 0);
+            oCtx.drawImage(lineArtCanvas, 0, 0);
+
+            const link = document.createElement('a');
+            link.download = `pintura-pixel-${Date.now()}.png`;
+            link.href = out.toDataURL('image/png');
+            link.click();
+            showToast('Imagem PNG exportada');
+        }
+
+        /**
+         * =========================================================================
+         * ATALHOS DE TECLADO, WHEEL, RESIZE E FPS LOOP
+         * =========================================================================
+         */
+        function bindEvents() {
+            viewport.addEventListener('pointerdown', handlePointerDown);
+            viewport.addEventListener('pointermove', handlePointerMove);
+            viewport.addEventListener('pointerup', handlePointerUpOrCancel);
+            viewport.addEventListener('pointercancel', handlePointerUpOrCancel);
+            viewport.addEventListener('lostpointercapture', handlePointerUpOrCancel);
+
+            viewport.addEventListener('pointerleave', () => {
+                brushCursor.style.display = 'none';
+            });
+
+            // Zoom com roda do mouse centrado no cursor
+            viewport.addEventListener('wheel', e => {
+                e.preventDefault();
+                const factor = e.deltaY < 0 ? 1.15 : 0.87;
+                zoomAroundClientPoint(factor, e.clientX, e.clientY);
+            }, { passive: false });
+
+            window.addEventListener('resize', () => {
+                renderPixelGrid();
+                updateCursorVisual();
+            });
+
+            window.addEventListener('keydown', e => {
+                const tag = document.activeElement ? document.activeElement.tagName : '';
+                if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+                if (e.code === 'Space' && !state.spacePanActive) {
+                    e.preventDefault();
+                    state.spacePanActive = true;
+                    state.prevToolBeforeSpace = state.tool;
+                    cancelAndRestoreStroke();
+                    viewport.style.cursor = 'grab';
+                    brushCursor.style.display = 'none';
+                    return;
+                }
+
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+                    e.preventDefault();
+                    undo();
+                    return;
+                }
+
+                if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') ||
+                    ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z')) {
+                    e.preventDefault();
+                    redo();
+                    return;
+                }
+
+                const key = e.key.toLowerCase();
+                if (key === 'b') setTool('brush');
+                else if (key === 'e') setTool('eraser');
+                else if (key === 'g') setTool('bucket');
+                else if (key === 'i') setTool('eyedropper');
+                else if (key === 'p') setBrushMode(state.brushMode === 'pixel' ? 'smooth' : 'pixel');
+                else if (e.key === '+' || e.key === '=') zoomStep(1.2);
+                else if (e.key === '-') zoomStep(0.82);
+            });
+
+            window.addEventListener('keyup', e => {
+                if (e.code === 'Space') {
+                    state.spacePanActive = false;
+                    state.isPanning = false;
+                    setTool(state.prevToolBeforeSpace);
+                }
+            });
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toastBanner');
+            el.textContent = msg;
+            el.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('opacity-0');
+            }, 1600);
+        }
+
+        function fpsLoop(now) {
+            state.fpsFrames++;
+            const delta = now - state.fpsLastTime;
+            if (delta >= 500) {
+                state.currentFps = Math.min(144, Math.max(1, Math.round((state.fpsFrames * 1000) / delta)));
+                document.getElementById('statusFps').textContent = `${state.currentFps} FPS`;
+                state.fpsFrames = 0;
+                state.fpsLastTime = now;
+            }
+            requestAnimationFrame(fpsLoop);
+        }
+
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
+```
